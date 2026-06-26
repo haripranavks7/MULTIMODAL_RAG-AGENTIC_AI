@@ -136,7 +136,7 @@ with ingest_tab:
                     )
 
 with ask_tab:
-    st.subheader("Ask the knowledge base")
+    st.subheader("Ask the agent")
     query = st.text_area("Question", height=110)
     col_a, col_b, col_c = st.columns([1, 1, 1])
     with col_a:
@@ -144,7 +144,7 @@ with ask_tab:
     with col_b:
         min_score = st.slider("Sufficiency threshold", 0.05, 0.80, DEFAULT_MIN_SCORE, 0.05)
     with col_c:
-        allow_web_fallback = st.checkbox("Allow web fallback", value=False)
+        allow_web_fallback = st.checkbox("Allow internet search", value=False)
 
     if st.button("Run query", type="primary", disabled=not query.strip()):
         agent = RagAgent(
@@ -174,6 +174,8 @@ with ask_tab:
         metric_cols[3].metric("LLM used", "Yes" if response.llm_used else "No")
 
         st.caption(response.retrieval_quality.get("reason", ""))
+        if response.retrieval_quality.get("agent_steps"):
+            st.caption(f"Agent workflow: {response.retrieval_quality['agent_steps']}")
         if response.retrieval_quality.get("llm_error"):
             st.warning(response.retrieval_quality["llm_error"])
         if response.retrieval_quality.get("web_fallback_error"):

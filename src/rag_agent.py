@@ -73,6 +73,7 @@ class RagAgent:
         min_score: float = DEFAULT_MIN_SCORE,
         allow_web_fallback: bool = False,
     ) -> AgentResponse:
+        agent_steps: list[str] = ["Analyzed query", "Searched local knowledge base"]
         local_results = self.vector_store.search(query, self.embedder, top_k=top_k)
         assessment = assess_retrieval(local_results, min_score=min_score)
         retrieval_quality = {
@@ -80,35 +81,67 @@ class RagAgent:
             "average_score": assessment.average_score,
             "result_count": assessment.result_count,
             "reason": assessment.reason,
+            "agent_steps": " -> ".join(agent_steps),
         }
 
-        if assessment.sufficient:
-            return self._generate_response(
-                query=query,
-                results=local_results,
-                origin="Local Knowledge Base only",
-                sufficient=True,
-                retrieval_quality=retrieval_quality,
-            )
-
+        web_results: list[SearchResult] = []
         if allow_web_fallback:
+            agent_steps.append("Searched internet")
             try:
                 web_results = search_web(query, max_results=top_k)
             except WebSearchError as exc:
                 retrieval_quality["web_fallback_error"] = str(exc)
-                return self._insufficient_response(local_results, retrieval_quality)
+            retrieval_quality["agent_steps"] = " -> ".join(agent_steps)
 
-            if web_results:
-                return self._generate_response(
-                    query=query,
-                    results=web_results,
-                    origin="Web Search Fallback",
-                    sufficient=True,
-                    retrieval_quality=retrieval_quality,
-                    fallback_used=True,
-                )
+        if assessment.sufficient and web_results:
+            agent_steps.append("Combined local and internet evidence")
+            retrieval_quality["agent_steps"] = " -> ".join(agent_steps)
+            combined_results = self._merge_results(local_results, web_results, top_k=top_k)
+            return self._generate_response(
+                query=query,
+                results=combined_results,
+                origin="Both",
+                sufficient=True,
+                retrieval_quality=retrieval_quality,
+                fallback_used=True,
+            )
 
+        if assessment.sufficient:
+            agent_steps.append("Selected local knowledge base evidence")
+            retrieval_quality["agent_steps"] = " -> ".join(agent_steps)
+            return self._generate_response(
+                query=query,
+                results=local_results,
+                origin="Knowledge Base",
+                sufficient=True,
+                retrieval_quality=retrieval_quality,
+            )
+
+        if web_results:
+            agent_steps.append("Selected internet evidence")
+            retrieval_quality["agent_steps"] = " -> ".join(agent_steps)
+            return self._generate_response(
+                query=query,
+                results=web_results,
+                origin="Internet",
+                sufficient=True,
+                retrieval_quality=retrieval_quality,
+                fallback_used=True,
+            )
+
+        agent_steps.append("Found insufficient evidence")
+        retrieval_quality["agent_steps"] = " -> ".join(agent_steps)
         return self._insufficient_response(local_results, retrieval_quality)
+
+    def _merge_results(
+        self,
+        local_results: list[SearchResult],
+        web_results: list[SearchResult],
+        top_k: int,
+    ) -> list[SearchResult]:
+        local_limit = max(1, top_k // 2)
+        web_limit = max(1, top_k - local_limit)
+        return [*local_results[:local_limit], *web_results[:web_limit]]
 
     def _generate_response(
         self,
@@ -145,10 +178,10 @@ class RagAgent:
     ) -> AgentResponse:
         return AgentResponse(
             answer=(
-                "No sufficient information was found in the local knowledge base "
+                "No sufficient information was found in the knowledge base or enabled sources "
                 "to answer this question."
             ),
-            origin="Local Knowledge Base only",
+            origin="Knowledge Base",
             sufficient=False,
             evidence=local_results[:3],
             retrieval_quality=retrieval_quality,

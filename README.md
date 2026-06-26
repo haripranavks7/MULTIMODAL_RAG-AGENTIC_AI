@@ -4,7 +4,7 @@
 
 MMRAG is a local Multimodal Retrieval-Augmented Generation application. It ingests PDFs, images, audio files, and video files; extracts text from each modality; embeds the extracted text; stores it in a persistent local vector database; and answers user questions with source evidence.
 
-The default workflow is assignment-compliant and local-first: if the local knowledge base does not contain enough relevant evidence, the agent clearly says that there is no sufficient information. An optional web fallback toggle is included only for demo scenarios where external fallback behavior needs to be shown.
+The workflow is agentic and source-aware. The agent retrieves from the local knowledge base, can optionally retrieve internet snippets, evaluates available evidence, generates a grounded LLM response, displays source references, and clearly labels the answer origin as `Knowledge Base`, `Internet`, or `Both`.
 
 ## System Architecture Diagram
 
@@ -25,10 +25,20 @@ flowchart LR
     Embedder --> Chroma["Persistent ChromaDB Vector Store"]
     UI --> Agent["RAG Agent"]
     Agent --> Chroma
+    Agent --> Internet["Optional Internet Search"]
     Agent --> Ollama["Local Ollama LLM"]
     Agent --> Evidence["Answer with Evidence"]
     Evidence --> User
 ```
+
+## Agentic AI Architecture
+
+MMRAG uses an agent workflow with four responsibilities:
+
+- Query analysis: receive the user question and decide which retrieval tools are enabled.
+- Retrieval: search the local vector knowledge base and, when enabled, retrieve internet snippets.
+- Evidence evaluation: score local results, check whether evidence is sufficient, and decide whether the final source origin is `Knowledge Base`, `Internet`, or `Both`.
+- Grounded generation: send only retrieved evidence to the LLM and return an answer with source references.
 
 ## Agent Workflow Diagram
 
@@ -36,15 +46,19 @@ flowchart LR
 flowchart TD
     Q["User submits query"] --> Search["Search local vector knowledge base"]
     Search --> Assess["Evaluate retrieval score and result count"]
-    Assess --> Enough{"Sufficient local evidence?"}
-    Enough -- Yes --> Prompt["Build grounded prompt from local context"]
-    Prompt --> LLM["Generate answer with local LLM"]
-    LLM --> LocalAnswer["Return answer, Knowledge Base origin, and evidence"]
-    Enough -- No --> Fallback{"Web fallback enabled?"}
-    Fallback -- No --> NoInfo["Return no sufficient information"]
-    Fallback -- Yes --> Web["Search web snippets"]
-    Web --> WebPrompt["Build grounded prompt from web results"]
-    WebPrompt --> WebAnswer["Return fallback answer with web evidence"]
+    Assess --> WebEnabled{"Internet search enabled?"}
+    WebEnabled -- Yes --> Web["Search internet snippets"]
+    WebEnabled -- No --> Decide["Decide evidence sufficiency"]
+    Web --> Decide
+    Decide --> KB{"Local evidence sufficient?"}
+    KB -- Yes, no web --> KBPrompt["Use Knowledge Base evidence"]
+    KB -- Yes, web exists --> BothPrompt["Combine Knowledge Base and Internet evidence"]
+    KB -- No, web exists --> WebPrompt["Use Internet evidence"]
+    KB -- No evidence --> NoInfo["Return no sufficient information"]
+    KBPrompt --> LLM["Generate grounded LLM answer"]
+    BothPrompt --> LLM
+    WebPrompt --> LLM
+    LLM --> Final["Return answer, source origin, and evidence"]
 ```
 
 ## Technologies Used
@@ -121,7 +135,7 @@ Basic usage:
 3. Click `Ingest files`.
 4. Open the `Ask` tab.
 5. Enter a question and click `Run query`.
-6. Review the answer, origin label, retrieval score, and evidence expanders.
+6. Review the answer, origin label, agent workflow, retrieval score, and evidence expanders.
 
 ## Demo Video Plan
 
@@ -132,7 +146,7 @@ Record a 3-5 minute demo with this flow:
 3. Query execution: ask a question that is answerable from the uploaded content.
 4. Evidence walkthrough: expand evidence panels and show source metadata such as page number or timestamp.
 5. Insufficient information path: ask an unrelated question and show the local-only `No sufficient information` response.
-6. Optional web fallback: enable `Allow web fallback`, ask the unrelated question again, and show the fallback origin and web evidence.
+6. Optional internet search: enable `Allow internet search`, ask the question again, and show whether the origin is `Internet` or `Both`.
 
 ## Project Structure
 

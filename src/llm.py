@@ -73,10 +73,12 @@ def build_grounded_prompt(query: str, results: list[SearchResult], origin: str) 
     evidence = format_evidence(results)
     return textwrap.dedent(
         f"""
-        You are a grounded retrieval QA assistant.
-        Answer the user using only the provided evidence from {origin}.
+        You are an agentic retrieval QA assistant.
+        Source origin: {origin}.
+        Answer the user using only the provided evidence.
         If the evidence does not support an answer, say that the available evidence is insufficient.
         Cite evidence inline using labels like [E1] or [E2].
+        At the end, include a short line: Source origin: {origin}.
 
         User question:
         {query}
